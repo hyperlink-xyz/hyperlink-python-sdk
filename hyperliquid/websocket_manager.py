@@ -5,9 +5,15 @@ from collections import defaultdict
 
 import websocket
 
+from hyperliquid.utils.signing import get_timestamp_ms, sign_l1_action
 from hyperliquid.utils.types import Any, Callable, Dict, List, NamedTuple, Optional, Subscription, Tuple, WsMsg
 
 ActiveSubscription = NamedTuple("ActiveSubscription", [("callback", Callable[[Any], None]), ("subscription_id", int)])
+
+
+def _open_orders_identifier(user: str, dex: Any = None) -> str:
+    normalized_dex = "" if dex in (None, "", "ALL_DEXS") else dex
+    return f"openOrders:{user.lower()},{normalized_dex}"
 
 
 def subscription_to_identifier(subscription: Subscription) -> str:
@@ -37,6 +43,11 @@ def subscription_to_identifier(subscription: Subscription) -> str:
         return f'activeAssetCtx:{subscription["coin"].lower()}'
     elif subscription["type"] == "activeAssetData":
         return f'activeAssetData:{subscription["coin"].lower()},{subscription["user"].lower()}'
+    elif subscription["type"] == "openOrders":
+        return _open_orders_identifier(subscription["user"], subscription.get("dex"))
+    elif subscription["type"] in ["spotState", "allDexsClearinghouseState", "userHistoricalOrders"]:
+        return f'{subscription["type"]}:{subscription["user"].lower()}'
+    raise ValueError(f"Unknown subscription type: {subscription['type']}")
 
 
 def ws_msg_to_identifier(ws_msg: WsMsg) -> Optional[str]:
@@ -72,11 +83,18 @@ def ws_msg_to_identifier(ws_msg: WsMsg) -> Optional[str]:
         return f'activeAssetCtx:{ws_msg["data"]["coin"].lower()}'
     elif ws_msg["channel"] == "activeAssetData":
         return f'activeAssetData:{ws_msg["data"]["coin"].lower()},{ws_msg["data"]["user"].lower()}'
+    elif ws_msg["channel"] == "openOrders":
+        return _open_orders_identifier(ws_msg["data"]["user"], ws_msg["data"].get("dex"))
+    elif ws_msg["channel"] in ["spotState", "allDexsClearinghouseState", "userHistoricalOrders"]:
+        return f'{ws_msg["channel"]}:{ws_msg["data"]["user"].lower()}'
+    return None
 
 
-class WebsocketManager(threading.Thread):
-    def __init__(self, base_url):
+class WebsocketManager(threading.Thread):  # pylint: disable=too-many-instance-attributes
+    def __init__(self, base_url: str, wallet: Optional[Any] = None, is_mainnet: Optional[bool] = None):
         super().__init__()
+        self.wallet = wallet
+        self.is_mainnet = is_mainnet
         self.subscription_id_counter = 0
         self.ws_ready = False
         self.queued_subscriptions: List[Tuple[Subscription, ActiveSubscription]] = []
@@ -146,8 +164,15 @@ class WebsocketManager(threading.Thread):
                 # TODO: ideally the userEvent and orderUpdates messages would include the user so that we can multiplex
                 if len(self.active_subscriptions[identifier]) != 0:
                     raise NotImplementedError(f"Cannot subscribe to {identifier} multiple times")
+            payload: Dict[str, Any] = {"method": "subscribe", "subscription": subscription}
+            if self.wallet is not None:
+                if self.is_mainnet is None:
+                    raise RuntimeError("is_mainnet must be set when using signed websocket subscriptions")
+                nonce = get_timestamp_ms()
+                payload["signature"] = sign_l1_action(self.wallet, subscription, None, nonce, None, self.is_mainnet)
+                payload["nonce"] = nonce
             self.active_subscriptions[identifier].append(ActiveSubscription(callback, subscription_id))
-            self.ws.send(json.dumps({"method": "subscribe", "subscription": subscription}))
+            self.ws.send(json.dumps(payload))
         return subscription_id
 
     def unsubscribe(self, subscription: Subscription, subscription_id: int) -> bool:

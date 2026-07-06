@@ -9,6 +9,7 @@ from hyperliquid.api import API
 from hyperliquid.info import Info
 from hyperliquid.utils.constants import MAINNET_API_URL
 from hyperliquid.utils.signing import (
+    WITHDRAW_ACTION_SIGN_TYPES,
     CancelByCloidRequest,
     CancelRequest,
     Grouping,
@@ -34,6 +35,7 @@ from hyperliquid.utils.signing import (
     sign_usd_transfer_action,
     sign_user_dex_abstraction_action,
     sign_user_set_abstraction_action,
+    sign_user_signed_action,
     sign_withdraw_from_bridge_action,
 )
 from hyperliquid.utils.types import (
@@ -41,6 +43,7 @@ from hyperliquid.utils.types import (
     AgentAbstraction,
     Any,
     BuilderInfo,
+    Callable,
     Cloid,
     Dict,
     List,
@@ -48,8 +51,10 @@ from hyperliquid.utils.types import (
     Optional,
     PerpDexSchemaInput,
     SpotMeta,
+    Subscription,
     Tuple,
 )
+from hyperliquid.websocket_manager import WebsocketManager
 
 
 def _get_dex(coin: str) -> str:
@@ -97,6 +102,7 @@ class Exchange(API):
         self.account_address = account_address
         self.info = Info(base_url, True, meta, spot_meta, perp_dexs, timeout)
         self.expires_after: Optional[int] = None
+        self.ws_manager: Optional[WebsocketManager] = None
 
     def _post_action(self, action, signature, nonce):
         payload = {
@@ -105,6 +111,17 @@ class Exchange(API):
             "signature": signature,
             "vaultAddress": self.vault_address if action["type"] not in ["usdClassTransfer", "sendAsset"] else None,
             "expiresAfter": self.expires_after,
+        }
+        logging.debug(payload)
+        return self.post("/exchange", payload)
+
+    def _post_signed_exchange_action(self, action, signature, nonce):
+        payload = {
+            "action": action,
+            "nonce": nonce,
+            "signature": signature,
+            "vaultAddress": None,
+            "expiresAfter": None,
         }
         logging.debug(payload)
         return self.post("/exchange", payload)
@@ -136,6 +153,38 @@ class Exchange(API):
     # actions to work.
     def set_expires_after(self, expires_after: Optional[int]) -> None:
         self.expires_after = expires_after
+
+    def signed_read(self, action: Dict[str, Any]) -> Any:
+        nonce = get_timestamp_ms()
+        signature = sign_l1_action(self.wallet, action, None, nonce, None, self.base_url == MAINNET_API_URL)
+        return self._post_signed_exchange_action(action, signature, nonce)
+
+    def clearinghouse_state(self, dex: str = "") -> Any:
+        return self.signed_read({"type": "clearinghouseState", "dex": dex})
+
+    def spot_clearinghouse_state(self) -> Any:
+        return self.signed_read({"type": "spotClearinghouseState"})
+
+    def open_orders(self, dex: str = "") -> Any:
+        return self.signed_read({"type": "openOrders", "dex": dex})
+
+    def subscribe(self, subscription: Subscription, callback: Callable[[Any], None]) -> int:
+        if self.ws_manager is None:
+            self.ws_manager = WebsocketManager(
+                self.base_url, wallet=self.wallet, is_mainnet=self.base_url == MAINNET_API_URL
+            )
+            self.ws_manager.start()
+        return self.ws_manager.subscribe(subscription, callback)
+
+    def unsubscribe(self, subscription: Subscription, subscription_id: int) -> bool:
+        if self.ws_manager is None:
+            raise RuntimeError("Cannot call unsubscribe since no websocket subscription was started")
+        return self.ws_manager.unsubscribe(subscription, subscription_id)
+
+    def disconnect_websocket(self):
+        if self.ws_manager is None:
+            raise RuntimeError("Cannot call disconnect_websocket since no websocket subscription was started")
+        self.ws_manager.stop()
 
     def order(
         self,
@@ -631,6 +680,29 @@ class Exchange(API):
             signature,
             timestamp,
         )
+
+    def withdraw(self, token: str, amount: float, destination: Optional[str] = None) -> Any:
+        timestamp = get_timestamp_ms()
+        action = {
+            "type": "withdraw",
+            "token": token,
+            "amount": str(amount),
+            "to": destination,
+        }
+        sign_action = {
+            "destination": destination or "",
+            "token": token,
+            "amount": action["amount"],
+            "nonce": timestamp,
+        }
+        signature = sign_user_signed_action(
+            self.wallet,
+            sign_action,
+            WITHDRAW_ACTION_SIGN_TYPES,
+            "HyperliquidTransaction:Withdraw",
+            self.base_url == MAINNET_API_URL,
+        )
+        return self._post_signed_exchange_action(action, signature, timestamp)
 
     def approve_agent(self, name: Optional[str] = None) -> Tuple[Any, str]:
         agent_key = "0x" + secrets.token_hex(32)

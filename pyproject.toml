@@ -4,14 +4,14 @@ requires = ["poetry-core>=2.0.0"]
 build-backend = "poetry.core.masonry.api"
 
 [tool.poetry]
-name = "hyperliquid-python-sdk"
+name = "hyperlink-python-sdk"
 version = "0.24.0"
-description = "SDK for Hyperliquid API trading with Python."
+description = "SDK for HyperLink API trading with Python."
 readme = "README.md"
-authors = ["Hyperliquid <hello@hyperliquid.xyz>"]
+authors = ["HyperLink <hello@hyperlink.xyz>"]
 license = "MIT"
-repository = "https://github.com/hyperliquid-dex/hyperliquid-python-sdk"
-homepage = "https://github.com/hyperliquid-dex/hyperliquid-python-sdk"
+repository = "https://github.com/hyperlink-xyz/hyperlink-python-sdk"
+homepage = "https://github.com/hyperlink-xyz/hyperlink-python-sdk"
 packages = [
   { include = "hyperliquid" },
 ]
@@ -33,10 +33,6 @@ classifiers = [  #! Update me
   "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",
 ]
-
-[tool.poetry.scripts]
-# Entry points for the package https://python-poetry.org/docs/pyproject/#scripts
-"hyperliquid-python-sdk" = "hyperliquid.__main__:app"
 
 [tool.poetry.dependencies]
 python = "^3.9"
