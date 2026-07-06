@@ -16,7 +16,7 @@ interactions:
       User-Agent:
       - python-requests/2.32.3
     method: POST
-    uri: https://api.hyperliquid.xyz/info
+    uri: https://api.hyperlink.xyz/info
   response:
     body:
       string: '[{"time": 1731999196516, "hash": "0x09ddd9f712b5df0945af34b055bbb3329c88ca001aff41bbfd4341d80bc760ce",
