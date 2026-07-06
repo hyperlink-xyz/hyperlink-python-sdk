@@ -1,31 +1,32 @@
-# hyperliquid-python-sdk
+# hyperlink-python-sdk
 
 <div align="center">
 
-[![Dependencies Status](https://img.shields.io/badge/dependencies-up%20to%20date-brightgreen.svg)](https://github.com/hyperliquid-dex/hyperliquid-python-sdk/pulls?utf8=%E2%9C%93&q=is%3Apr%20author%3Aapp%2Fdependabot)
+[![Dependencies Status](https://img.shields.io/badge/dependencies-up%20to%20date-brightgreen.svg)](https://github.com/hyperlink-xyz/hyperlink-python-sdk/pulls?utf8=%E2%9C%93&q=is%3Apr%20author%3Aapp%2Fdependabot)
 
 [![Code style: black](https://img.shields.io/badge/code%20style-black-000000.svg)](https://github.com/psf/black)
 [![Security: bandit](https://img.shields.io/badge/security-bandit-green.svg)](https://github.com/PyCQA/bandit)
-[![Pre-commit](https://img.shields.io/badge/pre--commit-enabled-brightgreen?logo=pre-commit&logoColor=white)](https://github.com/hyperliquid-dex/hyperliquid-python-sdk/blob/master/.pre-commit-config.yaml)
-[![Semantic Versions](https://img.shields.io/badge/%20%20%F0%9F%93%A6%F0%9F%9A%80-semantic--versions-e10079.svg)](https://github.com/hyperliquid-dex/hyperliquid-python-sdk/releases)
-[![License](https://img.shields.io/pypi/l/hyperliquid-python-sdk)](https://github.com/hyperliquid-dex/hyperliquid-python-sdk/blob/master/LICENSE.md)
+[![Pre-commit](https://img.shields.io/badge/pre--commit-enabled-brightgreen?logo=pre-commit&logoColor=white)](https://github.com/hyperlink-xyz/hyperlink-python-sdk/blob/master/.pre-commit-config.yaml)
+[![Semantic Versions](https://img.shields.io/badge/%20%20%F0%9F%93%A6%F0%9F%9A%80-semantic--versions-e10079.svg)](https://github.com/hyperlink-xyz/hyperlink-python-sdk/releases)
+[![License](https://img.shields.io/pypi/l/hyperlink-python-sdk)](https://github.com/hyperlink-xyz/hyperlink-python-sdk/blob/master/LICENSE.md)
 
-SDK for Hyperliquid API trading with Python.
+SDK for HyperLink API trading with Python.
 
 </div>
 
 ## Installation
 ```bash
-pip install hyperliquid-python-sdk
+pip install hyperlink-python-sdk
 ```
 ## Configuration 
 
 - Set the public key as the `account_address` in examples/config.json.
 - Set your private key as the `secret_key` in examples/config.json.
+- The default mainnet API URL is `https://api.hyperlink.xyz`.
 - See the example of loading the config in examples/example_utils.py
 
 ### [Optional] Generate a new API key for an API Wallet
-Generate and authorize a new API private key on https://app.hyperliquid.xyz/API, and set the API wallet's private key as the `secret_key` in examples/config.json. Note that you must still set the public key of the main wallet *not* the API wallet as the `account_address` in examples/config.json
+Generate and authorize a new API private key on https://app.hyperlink.xyz/API, and set the API wallet's private key as the `secret_key` in examples/config.json. Note that you must still set the public key of the main wallet *not* the API wallet as the `account_address` in examples/config.json
 
 ## Usage Examples
 ```python
@@ -78,7 +79,7 @@ update-dev-deps       Update development dependencies to latest versions
 
 ## Releases
 
-You can see the list of available releases on the [GitHub Releases](https://github.com/hyperliquid-dex/hyperliquid-python-sdk/releases) page.
+You can see the list of available releases on the [GitHub Releases](https://github.com/hyperlink-xyz/hyperlink-python-sdk/releases) page.
 
 We follow the [Semantic Versions](https://semver.org/) specification and use [`Release Drafter`](https://github.com/marketplace/actions/release-drafter). As pull requests are merged, a draft release is kept up-to-date listing the changes, ready to publish when you’re ready. With the categories option, you can categorize pull requests in release notes using labels.
 
@@ -107,13 +108,13 @@ Building a new version of the application contains steps:
 This project is licensed under the terms of the `MIT` license. See [LICENSE](LICENSE.md) for more details.
 
 ```bibtex
-@misc{hyperliquid-python-sdk,
-  author = {Hyperliquid},
-  title = {SDK for Hyperliquid API trading with Python.},
+@misc{hyperlink-python-sdk,
+  author = {HyperLink},
+  title = {SDK for HyperLink API trading with Python.},
   year = {2024},
   publisher = {GitHub},
   journal = {GitHub repository},
-  howpublished = {\url{https://github.com/hyperliquid-dex/hyperliquid-python-sdk}}
+  howpublished = {\url{https://github.com/hyperlink-xyz/hyperlink-python-sdk}}
 }
 ```
 
