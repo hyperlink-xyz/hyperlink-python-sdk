@@ -15,7 +15,7 @@ interactions:
       User-Agent:
       - python-requests/2.31.0
     method: POST
-    uri: https://api.hyperliquid.xyz/info
+    uri: https://api.hyperlink.xyz/info
   response:
     body:
       string: '[{"closedPnl":"-0.25686","coin":"SUI","crossed":true,"dir":"Close Long","fee":"0.0","hash":"0x3d4770d0527317ef77c404017559cb0103000b34010cc95e97b437cbc3b6087a","oid":189324432,"px":"1.3189","side":"A","startPosition":"4623.5","sz":"142.7","time":1683245884863},{"closedPnl":"-14.771454","coin":"SUI","crossed":true,"dir":"Close
