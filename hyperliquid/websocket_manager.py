@@ -8,6 +8,8 @@ import websocket
 from hyperliquid.utils.signing import get_timestamp_ms, sign_l1_action
 from hyperliquid.utils.types import Any, Callable, Dict, List, NamedTuple, Optional, Subscription, Tuple, WsMsg
 
+RECONNECT_DELAY_SECONDS = 5
+
 ActiveSubscription = NamedTuple("ActiveSubscription", [("callback", Callable[[Any], None]), ("subscription_id", int)])
 
 
@@ -99,21 +101,27 @@ class WebsocketManager(threading.Thread):  # pylint: disable=too-many-instance-a
         self.ws_ready = False
         self.queued_subscriptions: List[Tuple[Subscription, ActiveSubscription]] = []
         self.active_subscriptions: Dict[str, List[ActiveSubscription]] = defaultdict(list)
+        self.subscriptions: Dict[str, Subscription] = {}
         ws_url = "ws" + base_url[len("http") :] + "/ws"
-        self.ws = websocket.WebSocketApp(ws_url, on_message=self.on_message, on_open=self.on_open)
+        self.ws = websocket.WebSocketApp(
+            ws_url, on_message=self.on_message, on_open=self.on_open, on_reconnect=self.on_open
+        )
         self.ping_sender = threading.Thread(target=self.send_ping)
         self.stop_event = threading.Event()
 
     def run(self):
         self.ping_sender.start()
-        self.ws.run_forever()
+        self.ws.run_forever(reconnect=RECONNECT_DELAY_SECONDS)
 
     def send_ping(self):
         while not self.stop_event.wait(50):
             if not self.ws.keep_running:
                 break
             logging.debug("Websocket sending ping")
-            self.ws.send(json.dumps({"method": "ping"}))
+            try:
+                self.ws.send(json.dumps({"method": "ping"}))
+            except websocket.WebSocketException:
+                logging.debug("Websocket ping skipped while reconnecting")
         logging.debug("Websocket ping sender stopped")
 
     def stop(self):
@@ -144,8 +152,12 @@ class WebsocketManager(threading.Thread):  # pylint: disable=too-many-instance-a
 
     def on_open(self, _ws):
         logging.debug("on_open")
+        # The server drops subscriptions when the connection closes, so resend every active one after a reconnect.
+        for subscription in list(self.subscriptions.values()):
+            self._send_subscribe(subscription)
         self.ws_ready = True
-        for subscription, active_subscription in self.queued_subscriptions:
+        queued, self.queued_subscriptions = self.queued_subscriptions, []
+        for subscription, active_subscription in queued:
             self.subscribe(subscription, active_subscription.callback, active_subscription.subscription_id)
 
     def subscribe(
@@ -164,16 +176,24 @@ class WebsocketManager(threading.Thread):  # pylint: disable=too-many-instance-a
                 # TODO: ideally the userEvent and orderUpdates messages would include the user so that we can multiplex
                 if len(self.active_subscriptions[identifier]) != 0:
                     raise NotImplementedError(f"Cannot subscribe to {identifier} multiple times")
-            payload: Dict[str, Any] = {"method": "subscribe", "subscription": subscription}
-            if self.wallet is not None:
-                if self.is_mainnet is None:
-                    raise RuntimeError("is_mainnet must be set when using signed websocket subscriptions")
-                nonce = get_timestamp_ms()
-                payload["signature"] = sign_l1_action(self.wallet, subscription, None, nonce, None, self.is_mainnet)
-                payload["nonce"] = nonce
             self.active_subscriptions[identifier].append(ActiveSubscription(callback, subscription_id))
-            self.ws.send(json.dumps(payload))
+            self.subscriptions[identifier] = subscription
+            try:
+                self._send_subscribe(subscription)
+            except websocket.WebSocketException:
+                logging.debug("Websocket disconnected; subscription will be sent on reconnect")
         return subscription_id
+
+    def _send_subscribe(self, subscription: Subscription) -> None:
+        payload: Dict[str, Any] = {"method": "subscribe", "subscription": subscription}
+        if self.wallet is not None:
+            if self.is_mainnet is None:
+                raise RuntimeError("is_mainnet must be set when using signed websocket subscriptions")
+            # Sign each send: nonces are single-use, so a resubscribe after reconnect needs a fresh signature.
+            nonce = get_timestamp_ms()
+            payload["signature"] = sign_l1_action(self.wallet, subscription, None, nonce, None, self.is_mainnet)
+            payload["nonce"] = nonce
+        self.ws.send(json.dumps(payload))
 
     def unsubscribe(self, subscription: Subscription, subscription_id: int) -> bool:
         if not self.ws_ready:
@@ -182,6 +202,10 @@ class WebsocketManager(threading.Thread):  # pylint: disable=too-many-instance-a
         active_subscriptions = self.active_subscriptions[identifier]
         new_active_subscriptions = [x for x in active_subscriptions if x.subscription_id != subscription_id]
         if len(new_active_subscriptions) == 0:
-            self.ws.send(json.dumps({"method": "unsubscribe", "subscription": subscription}))
+            self.subscriptions.pop(identifier, None)
+            try:
+                self.ws.send(json.dumps({"method": "unsubscribe", "subscription": subscription}))
+            except websocket.WebSocketException:
+                logging.debug("Websocket disconnected; dropped subscription is not resent on reconnect")
         self.active_subscriptions[identifier] = new_active_subscriptions
         return len(active_subscriptions) != len(new_active_subscriptions)
