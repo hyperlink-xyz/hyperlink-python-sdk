@@ -61,6 +61,13 @@ def _get_dex(coin: str) -> str:
     return coin.split(":")[0] if ":" in coin else ""
 
 
+def _with_cloid(order: OrderRequest) -> OrderRequest:
+    # HyperLink rejects orders and modify replacements without a client order ID.
+    if order.get("cloid"):
+        return order
+    return {**order, "cloid": Cloid("0x" + secrets.token_hex(16))}
+
+
 USER_SET_ABSTRACTION_WIRE_VALUES = {
     "disabled": "i",
     "unifiedAccount": "u",
@@ -115,12 +122,12 @@ class Exchange(API):
         logging.debug(payload)
         return self.post("/exchange", payload)
 
-    def _post_signed_exchange_action(self, action, signature, nonce):
+    def _post_signed_exchange_action(self, action, signature, nonce, vault_address=None):
         payload = {
             "action": action,
             "nonce": nonce,
             "signature": signature,
-            "vaultAddress": None,
+            "vaultAddress": vault_address,
             "expiresAfter": None,
         }
         logging.debug(payload)
@@ -156,8 +163,10 @@ class Exchange(API):
 
     def signed_read(self, action: Dict[str, Any]) -> Any:
         nonce = get_timestamp_ms()
-        signature = sign_l1_action(self.wallet, action, None, nonce, None, self.base_url == MAINNET_API_URL)
-        return self._post_signed_exchange_action(action, signature, nonce)
+        signature = sign_l1_action(
+            self.wallet, action, self.vault_address, nonce, None, self.base_url == MAINNET_API_URL
+        )
+        return self._post_signed_exchange_action(action, signature, nonce, self.vault_address)
 
     def clearinghouse_state(self, dex: str = "") -> Any:
         return self.signed_read({"type": "clearinghouseState", "dex": dex})
@@ -213,7 +222,8 @@ class Exchange(API):
         self, order_requests: List[OrderRequest], builder: Optional[BuilderInfo] = None, grouping: Grouping = "na"
     ) -> Any:
         order_wires: List[OrderWire] = [
-            order_request_to_order_wire(order, self.info.name_to_asset(order["coin"])) for order in order_requests
+            order_request_to_order_wire(_with_cloid(order), self.info.name_to_asset(order["coin"]))
+            for order in order_requests
         ]
         timestamp = get_timestamp_ms()
 
@@ -266,7 +276,9 @@ class Exchange(API):
         modify_wires = [
             {
                 "oid": modify["oid"].to_raw() if isinstance(modify["oid"], Cloid) else modify["oid"],
-                "order": order_request_to_order_wire(modify["order"], self.info.name_to_asset(modify["order"]["coin"])),
+                "order": order_request_to_order_wire(
+                    _with_cloid(modify["order"]), self.info.name_to_asset(modify["order"]["coin"])
+                ),
             }
             for modify in modify_requests
         ]
@@ -695,12 +707,15 @@ class Exchange(API):
             "amount": action["amount"],
             "nonce": timestamp,
         }
+        is_mainnet = self.base_url == MAINNET_API_URL
         signature = sign_user_signed_action(
             self.wallet,
             sign_action,
             WITHDRAW_ACTION_SIGN_TYPES,
             "HyperliquidTransaction:Withdraw",
-            self.base_url == MAINNET_API_URL,
+            is_mainnet,
+            # HyperLink verifies withdrawals with a fixed signing chain ID per network.
+            "0xa4b1" if is_mainnet else "0x66eee",
         )
         return self._post_signed_exchange_action(action, signature, timestamp)
 
