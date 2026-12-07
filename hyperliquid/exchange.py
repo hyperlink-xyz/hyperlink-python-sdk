@@ -20,6 +20,7 @@ from hyperliquid.utils.signing import (
     OrderWire,
     ScheduleCancelAction,
     float_to_usd_int,
+    float_to_wire,
     get_timestamp_ms,
     order_request_to_order_wire,
     order_wires_to_order_action,
@@ -68,6 +69,23 @@ USER_SET_ABSTRACTION_WIRE_VALUES = {
 }
 
 
+# Actions the SDK signs with self.vault_address; every other action must post vaultAddress None.
+VAULT_SIGNED_ACTION_TYPES = {
+    "order",
+    "batchModify",
+    "cancel",
+    "cancelByCloid",
+    "scheduleCancel",
+    "updateLeverage",
+    "updateIsolatedMargin",
+    "agentEnableDexAbstraction",
+    "agentSetAbstraction",
+    "noop",
+    "gossipPriorityBid",
+    "multiSig",
+}
+
+
 def _multi_sig_payload_action(inner_action):
     if inner_action.get("type") != "userSetAbstraction":
         return inner_action
@@ -109,7 +127,7 @@ class Exchange(API):
             "action": action,
             "nonce": nonce,
             "signature": signature,
-            "vaultAddress": self.vault_address if action["type"] not in ["usdClassTransfer", "sendAsset"] else None,
+            "vaultAddress": self.vault_address if action["type"] in VAULT_SIGNED_ACTION_TYPES else None,
             "expiresAfter": self.expires_after,
         }
         logging.debug(payload)
@@ -522,7 +540,7 @@ class Exchange(API):
 
     def usd_class_transfer(self, amount: float, to_perp: bool) -> Any:
         timestamp = get_timestamp_ms()
-        str_amount = str(amount)
+        str_amount = float_to_wire(amount)
         if self.vault_address:
             str_amount += f" subaccount:{self.vault_address}"
 
@@ -545,7 +563,7 @@ class Exchange(API):
         Token must match the collateral token if transferring to or from a perp dex.
         """
         timestamp = get_timestamp_ms()
-        str_amount = str(amount)
+        str_amount = float_to_wire(amount)
 
         action = {
             "type": "sendAsset",
@@ -593,7 +611,7 @@ class Exchange(API):
             "subAccountUser": sub_account_user,
             "isDeposit": is_deposit,
             "token": token,
-            "amount": str(amount),
+            "amount": float_to_wire(amount),
         }
         signature = sign_l1_action(
             self.wallet,
@@ -627,7 +645,7 @@ class Exchange(API):
 
     def usd_transfer(self, amount: float, destination: str) -> Any:
         timestamp = get_timestamp_ms()
-        action = {"destination": destination, "amount": str(amount), "time": timestamp, "type": "usdSend"}
+        action = {"destination": destination, "amount": float_to_wire(amount), "time": timestamp, "type": "usdSend"}
         is_mainnet = self.base_url == MAINNET_API_URL
         signature = sign_usd_transfer_action(self.wallet, action, is_mainnet)
         return self._post_action(
@@ -640,7 +658,7 @@ class Exchange(API):
         timestamp = get_timestamp_ms()
         action = {
             "destination": destination,
-            "amount": str(amount),
+            "amount": float_to_wire(amount),
             "token": token,
             "time": timestamp,
             "type": "spotSend",
@@ -672,7 +690,7 @@ class Exchange(API):
 
     def withdraw_from_bridge(self, amount: float, destination: str) -> Any:
         timestamp = get_timestamp_ms()
-        action = {"destination": destination, "amount": str(amount), "time": timestamp, "type": "withdraw3"}
+        action = {"destination": destination, "amount": float_to_wire(amount), "time": timestamp, "type": "withdraw3"}
         is_mainnet = self.base_url == MAINNET_API_URL
         signature = sign_withdraw_from_bridge_action(self.wallet, action, is_mainnet)
         return self._post_action(
@@ -686,7 +704,7 @@ class Exchange(API):
         action = {
             "type": "withdraw",
             "token": token,
-            "amount": str(amount),
+            "amount": float_to_wire(amount),
             "to": destination,
         }
         sign_action = {
