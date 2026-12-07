@@ -31,7 +31,7 @@ def _signature_hex(signature):
     return signature["r"] + signature["s"][2:] + format(signature["v"], "02x")
 
 
-def _exchange(base_url):
+def _exchange(base_url, monkeypatch):
     exchange = Exchange(
         TEE_WALLET,
         base_url,
@@ -40,7 +40,7 @@ def _exchange(base_url):
         perp_dexs=[""],
     )
     posted = []
-    exchange.post = lambda _path, payload: posted.append(payload)
+    monkeypatch.setattr(exchange, "post", lambda _path, payload: posted.append(payload))
     return exchange, posted
 
 
@@ -61,8 +61,8 @@ def test_domains_match_tee_vectors():
         assert _signature_hex(sign_inner(TEE_WALLET, data)) == signature
 
 
-def test_hyperlink_url_signs_user_actions_in_hyperlink_domain():
-    exchange, posted = _exchange(MAINNET_API_URL)
+def test_hyperlink_url_signs_user_actions_in_hyperlink_domain(monkeypatch):
+    exchange, posted = _exchange(MAINNET_API_URL, monkeypatch)
     exchange.approve_builder_fee(BUILDER, "0.001%")
     exchange.order("BTC", True, 0.001, 50000, {"limit": {"tif": "Gtc"}})
 
@@ -79,8 +79,8 @@ def test_hyperlink_url_signs_user_actions_in_hyperlink_domain():
     assert "signatureDomain" not in posted[1]
 
 
-def test_hyperliquid_url_keeps_hyperliquid_domain():
-    exchange, posted = _exchange(TESTNET_API_URL)
+def test_hyperliquid_url_keeps_hyperliquid_domain(monkeypatch):
+    exchange, posted = _exchange(TESTNET_API_URL, monkeypatch)
     exchange.approve_builder_fee(BUILDER, "0.001%")
     assert exchange.user_signed_domain == HYPERLIQUID_SIGN_DOMAIN
     assert "signatureDomain" not in posted[0]
