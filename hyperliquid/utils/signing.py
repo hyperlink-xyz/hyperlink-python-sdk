@@ -78,6 +78,10 @@ ScheduleCancelAction = TypedDict(
     },
 )
 
+HYPERLIQUID_SIGN_DOMAIN = "HyperliquidSignTransaction"
+# Hyperliquid publishes every signed action, so its domain's signatures can be replayed on HyperLink.
+HYPERLINK_SIGN_DOMAIN = "HyperLinkSignTransaction"
+
 USD_SEND_SIGN_TYPES = [
     {"name": "hyperliquidChain", "type": "string"},
     {"name": "destination", "type": "string"},
@@ -222,11 +226,11 @@ def l1_payload(phantom_agent):
     }
 
 
-def user_signed_payload(primary_type, payload_types, action):
+def user_signed_payload(primary_type, payload_types, action, domain_name=HYPERLIQUID_SIGN_DOMAIN):
     chain_id = int(action["signatureChainId"], 16)
     return {
         "domain": {
-            "name": "HyperliquidSignTransaction",
+            "name": domain_name,
             "version": "1",
             "chainId": chain_id,
             "verifyingContract": "0x0000000000000000000000000000000000000000",
@@ -252,12 +256,14 @@ def sign_l1_action(wallet, action, active_pool, nonce, expires_after, is_mainnet
     return sign_inner(wallet, data)
 
 
-def sign_user_signed_action(wallet, action, payload_types, primary_type, is_mainnet):
+def sign_user_signed_action(
+    wallet, action, payload_types, primary_type, is_mainnet, domain_name=HYPERLIQUID_SIGN_DOMAIN
+):
     # signatureChainId is the chain used by the wallet to sign and can be any chain.
     # hyperliquidChain determines the environment and prevents replaying an action on a different chain.
     action["signatureChainId"] = "0x66eee"
     action["hyperliquidChain"] = "Mainnet" if is_mainnet else "Testnet"
-    data = user_signed_payload(primary_type, payload_types, action)
+    data = user_signed_payload(primary_type, payload_types, action, domain_name)
     return sign_inner(wallet, data)
 
 
@@ -367,23 +373,25 @@ def sign_withdraw_from_bridge_action(wallet, action, is_mainnet):
     )
 
 
-def sign_usd_class_transfer_action(wallet, action, is_mainnet):
+def sign_usd_class_transfer_action(wallet, action, is_mainnet, domain_name=HYPERLIQUID_SIGN_DOMAIN):
     return sign_user_signed_action(
         wallet,
         action,
         USD_CLASS_TRANSFER_SIGN_TYPES,
         "HyperliquidTransaction:UsdClassTransfer",
         is_mainnet,
+        domain_name,
     )
 
 
-def sign_send_asset_action(wallet, action, is_mainnet):
+def sign_send_asset_action(wallet, action, is_mainnet, domain_name=HYPERLIQUID_SIGN_DOMAIN):
     return sign_user_signed_action(
         wallet,
         action,
         SEND_ASSET_SIGN_TYPES,
         "HyperliquidTransaction:SendAsset",
         is_mainnet,
+        domain_name,
     )
 
 
@@ -417,7 +425,7 @@ def sign_convert_to_multi_sig_user_action(wallet, action, is_mainnet):
     )
 
 
-def sign_agent(wallet, action, is_mainnet):
+def sign_agent(wallet, action, is_mainnet, domain_name=HYPERLIQUID_SIGN_DOMAIN):
     return sign_user_signed_action(
         wallet,
         action,
@@ -429,10 +437,11 @@ def sign_agent(wallet, action, is_mainnet):
         ],
         "HyperliquidTransaction:ApproveAgent",
         is_mainnet,
+        domain_name,
     )
 
 
-def sign_approve_builder_fee(wallet, action, is_mainnet):
+def sign_approve_builder_fee(wallet, action, is_mainnet, domain_name=HYPERLIQUID_SIGN_DOMAIN):
     return sign_user_signed_action(
         wallet,
         action,
@@ -444,6 +453,7 @@ def sign_approve_builder_fee(wallet, action, is_mainnet):
         ],
         "HyperliquidTransaction:ApproveBuilderFee",
         is_mainnet,
+        domain_name,
     )
 
 

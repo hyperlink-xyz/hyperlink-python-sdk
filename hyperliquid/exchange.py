@@ -1,6 +1,7 @@
 import json
 import logging
 import secrets
+from urllib.parse import urlparse
 
 import eth_account
 from eth_account.signers.local import LocalAccount
@@ -9,6 +10,8 @@ from hyperliquid.api import API
 from hyperliquid.info import Info
 from hyperliquid.utils.constants import MAINNET_API_URL
 from hyperliquid.utils.signing import (
+    HYPERLINK_SIGN_DOMAIN,
+    HYPERLIQUID_SIGN_DOMAIN,
     WITHDRAW_ACTION_SIGN_TYPES,
     CancelByCloidRequest,
     CancelRequest,
@@ -103,8 +106,15 @@ class Exchange(API):
         self.info = Info(base_url, True, meta, spot_meta, perp_dexs, timeout)
         self.expires_after: Optional[int] = None
         self.ws_manager: Optional[WebsocketManager] = None
+        host = urlparse(self.base_url).hostname or ""
+        # Hyperliquid's own exchange verifies only its domain; HyperLink accepts either.
+        self.user_signed_domain = (
+            HYPERLINK_SIGN_DOMAIN
+            if host == "hyperlink.xyz" or host.endswith(".hyperlink.xyz")
+            else HYPERLIQUID_SIGN_DOMAIN
+        )
 
-    def _post_action(self, action, signature, nonce):
+    def _post_action(self, action, signature, nonce, user_signed=False):
         payload = {
             "action": action,
             "nonce": nonce,
@@ -112,10 +122,11 @@ class Exchange(API):
             "vaultAddress": self.vault_address if action["type"] not in ["usdClassTransfer", "sendAsset"] else None,
             "expiresAfter": self.expires_after,
         }
+        self._add_signature_domain(payload, user_signed)
         logging.debug(payload)
         return self.post("/exchange", payload)
 
-    def _post_signed_exchange_action(self, action, signature, nonce):
+    def _post_signed_exchange_action(self, action, signature, nonce, user_signed=False):
         payload = {
             "action": action,
             "nonce": nonce,
@@ -123,8 +134,14 @@ class Exchange(API):
             "vaultAddress": None,
             "expiresAfter": None,
         }
+        self._add_signature_domain(payload, user_signed)
         logging.debug(payload)
         return self.post("/exchange", payload)
+
+    def _add_signature_domain(self, payload, user_signed):
+        # Omitted means HyperliquidSignTransaction, the only domain Hyperliquid accepts.
+        if user_signed and self.user_signed_domain != HYPERLIQUID_SIGN_DOMAIN:
+            payload["signatureDomain"] = self.user_signed_domain
 
     def _slippage_price(
         self,
@@ -532,12 +549,10 @@ class Exchange(API):
             "toPerp": to_perp,
             "nonce": timestamp,
         }
-        signature = sign_usd_class_transfer_action(self.wallet, action, self.base_url == MAINNET_API_URL)
-        return self._post_action(
-            action,
-            signature,
-            timestamp,
+        signature = sign_usd_class_transfer_action(
+            self.wallet, action, self.base_url == MAINNET_API_URL, self.user_signed_domain
         )
+        return self._post_action(action, signature, timestamp, user_signed=True)
 
     def send_asset(self, destination: str, source_dex: str, destination_dex: str, token: str, amount: float) -> Any:
         """
@@ -557,12 +572,10 @@ class Exchange(API):
             "fromSubAccount": self.vault_address if self.vault_address else "",
             "nonce": timestamp,
         }
-        signature = sign_send_asset_action(self.wallet, action, self.base_url == MAINNET_API_URL)
-        return self._post_action(
-            action,
-            signature,
-            timestamp,
+        signature = sign_send_asset_action(
+            self.wallet, action, self.base_url == MAINNET_API_URL, self.user_signed_domain
         )
+        return self._post_action(action, signature, timestamp, user_signed=True)
 
     def sub_account_transfer(self, sub_account_user: str, is_deposit: bool, usd: int) -> Any:
         timestamp = get_timestamp_ms()
@@ -701,8 +714,9 @@ class Exchange(API):
             WITHDRAW_ACTION_SIGN_TYPES,
             "HyperliquidTransaction:Withdraw",
             self.base_url == MAINNET_API_URL,
+            self.user_signed_domain,
         )
-        return self._post_signed_exchange_action(action, signature, timestamp)
+        return self._post_signed_exchange_action(action, signature, timestamp, user_signed=True)
 
     def approve_agent(self, name: Optional[str] = None) -> Tuple[Any, str]:
         agent_key = "0x" + secrets.token_hex(32)
@@ -715,16 +729,12 @@ class Exchange(API):
             "agentName": name or "",
             "nonce": timestamp,
         }
-        signature = sign_agent(self.wallet, action, is_mainnet)
+        signature = sign_agent(self.wallet, action, is_mainnet, self.user_signed_domain)
         if name is None:
             del action["agentName"]
 
         return (
-            self._post_action(
-                action,
-                signature,
-                timestamp,
-            ),
+            self._post_action(action, signature, timestamp, user_signed=True),
             agent_key,
         )
 
@@ -732,8 +742,10 @@ class Exchange(API):
         timestamp = get_timestamp_ms()
 
         action = {"maxFeeRate": max_fee_rate, "builder": builder, "nonce": timestamp, "type": "approveBuilderFee"}
-        signature = sign_approve_builder_fee(self.wallet, action, self.base_url == MAINNET_API_URL)
-        return self._post_action(action, signature, timestamp)
+        signature = sign_approve_builder_fee(
+            self.wallet, action, self.base_url == MAINNET_API_URL, self.user_signed_domain
+        )
+        return self._post_action(action, signature, timestamp, user_signed=True)
 
     def convert_to_multi_sig_user(self, authorized_users: List[str], threshold: int) -> Any:
         timestamp = get_timestamp_ms()
